@@ -6,6 +6,8 @@ defmodule ABI.TypeDecoder do
   specification.
   """
 
+  import Bitwise, only: [<<<: 2]
+
   alias ABI.FunctionSelector
 
   @doc """
@@ -374,11 +376,30 @@ defmodule ABI.TypeDecoder do
   defp decode_uint(data, size_in_bits) do
     total_bit_size = size_in_bits + mod(256 - size_in_bits, 256)
     <<value::integer-size(total_bit_size), rest::binary>> = data
+
+    # Solidity pads a `uintN` left with zeroes into a 32-byte word, so a
+    # canonically encoded value never exceeds 2^N - 1. Reject out-of-range
+    # values, matching go-ethereum's ABI decoder (errBadUint*).
+    if value > (1 <<< size_in_bits) - 1 do
+      raise "Improperly encoded uint#{size_in_bits}: value #{value} exceeds the maximum for the type"
+    end
+
     {value, rest}
   end
 
-  defp decode_int(data, _size_in_bits) do
+  defp decode_int(data, size_in_bits) do
     <<value::signed-256, rest::binary>> = data
+
+    # A canonically encoded `intN` is sign-extended into a 32-byte word, so its
+    # value always fits in [-2^(N-1), 2^(N-1) - 1]. Reject out-of-range values,
+    # matching go-ethereum's ABI decoder (errBadInt*).
+    max = (1 <<< (size_in_bits - 1)) - 1
+    min = -(1 <<< (size_in_bits - 1))
+
+    if value < min or value > max do
+      raise "Improperly encoded int#{size_in_bits}: value #{value} is out of range for the type"
+    end
+
     {value, rest}
   end
 end

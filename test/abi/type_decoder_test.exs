@@ -32,6 +32,32 @@ defmodule ABI.TypeDecoderTest do
                result_to_decode
     end
 
+    test "rejects integers encoded outside the declared type's range" do
+      # go-ethereum's ABI decoder rejects these (errBadUint8 / errBadInt8);
+      # a canonically encoded uintN/intN always fits in the type's range.
+
+      # uint8 <- 256 (0x…0100): one past the maximum (255).
+      uint8_overflow = Base.decode16!(String.duplicate("0", 60) <> "0100", case: :lower)
+
+      assert_raise RuntimeError, ~r/uint8/, fn ->
+        TypeDecoder.decode_raw(uint8_overflow, [{:uint, 8}])
+      end
+
+      # int8 <- 128 (0x…0080): one past the maximum (127).
+      int8_overflow = Base.decode16!(String.duplicate("0", 62) <> "80", case: :lower)
+
+      assert_raise RuntimeError, ~r/int8/, fn ->
+        TypeDecoder.decode_raw(int8_overflow, [{:int, 8}])
+      end
+
+      # Boundary values that ARE in range still decode correctly.
+      uint8_max = Base.decode16!(String.duplicate("0", 62) <> "ff", case: :lower)
+      assert TypeDecoder.decode_raw(uint8_max, [{:uint, 8}]) == [255]
+
+      int8_min = Base.decode16!(String.duplicate("f", 62) <> "80", case: :lower)
+      assert TypeDecoder.decode_raw(int8_min, [{:int, 8}]) == [-128]
+    end
+
     test "with string data" do
       types = [:string]
       result = ["dave"]
